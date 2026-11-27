@@ -17,7 +17,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0a0a0f] text-gray-200">
+    <div className="h-screen overflow-hidden flex flex-col bg-[#0a0a0f] text-gray-200">
       <header className="h-14 border-b border-gray-800 bg-[#111827]/90 backdrop-blur px-4 sm:px-6 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-6">
           <Link to="/dashboard" className="flex items-center gap-2.5">

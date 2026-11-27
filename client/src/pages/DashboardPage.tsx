@@ -176,10 +176,14 @@ export const DashboardPage: React.FC = () => {
     });
   }, [selectedConvId, activeSession?.establishedAt, decryptMessageList]);
 
-  // Auto-scroll to bottom on new messages
+  const isPeerTyping = selectedConversation
+    ? typingUsers.has(selectedConversation.otherUser.id)
+    : false;
+
+  // Auto-scroll to bottom on new messages or typing indicator
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeMessages.length]);
+  }, [activeMessages.length, isPeerTyping]);
 
   // Socket real-time listeners
   useEffect(() => {
@@ -524,7 +528,7 @@ export const DashboardPage: React.FC = () => {
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Sidebar */}
         <aside
-          className={`w-full md:w-80 lg:w-96 border-r border-gray-800 bg-[#111827]/60 flex flex-col flex-shrink-0 ${
+          className={`w-full md:w-80 lg:w-96 border-r border-gray-800 bg-[#111827]/60 flex flex-col flex-shrink-0 min-h-0 ${
             mobileShowChat ? 'hidden md:flex' : 'flex'
           }`}
         >
@@ -556,7 +560,7 @@ export const DashboardPage: React.FC = () => {
 
         {/* Main Chat Area */}
         <section
-          className={`flex-1 flex flex-col min-w-0 bg-[#0a0a0f] ${
+          className={`flex-1 flex flex-col min-w-0 min-h-0 bg-[#0a0a0f] ${
             mobileShowChat ? 'flex' : 'hidden md:flex'
           }`}
         >
@@ -586,9 +590,6 @@ export const DashboardPage: React.FC = () => {
                         showLabel
                       />
                     </div>
-                    {typingUsers.has(selectedConversation.otherUser.id) && (
-                      <p className="text-xs text-cyan-400 italic">typing...</p>
-                    )}
                   </div>
                 </div>
 
@@ -653,18 +654,35 @@ export const DashboardPage: React.FC = () => {
                   <div className="text-center text-xs text-gray-500 py-8">
                     Loading encrypted history...
                   </div>
-                ) : activeMessages.length === 0 ? (
-                  <div className="text-center text-xs text-gray-500 py-12 font-mono">
-                    No messages yet. Establish a PQ session and send the first encrypted message.
-                  </div>
                 ) : (
-                  activeMessages.map((msg) => (
-                    <MessageBubble
-                      key={msg.id}
-                      message={msg}
-                      isOwn={msg.senderId === user?.id}
-                    />
-                  ))
+                  <>
+                    {activeMessages.length === 0 && !isPeerTyping ? (
+                      <div className="text-center text-xs text-gray-500 py-12 font-mono">
+                        No messages yet. Establish a PQ session and send the first encrypted message.
+                      </div>
+                    ) : (
+                      activeMessages.map((msg) => (
+                        <MessageBubble
+                          key={msg.id}
+                          message={msg}
+                          isOwn={msg.senderId === user?.id}
+                        />
+                      ))
+                    )}
+
+                    {isPeerTyping && (
+                      <div
+                        className="flex flex-col items-start message-enter"
+                        aria-label={`${selectedConversation.otherUser.username} is typing`}
+                      >
+                        <div className="rounded-2xl rounded-bl-sm px-4 py-3 bg-[#111827] border border-gray-800 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce [animation-delay:-0.3s]" />
+                          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce [animation-delay:-0.15s]" />
+                          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" />
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
                 <div ref={messagesEndRef} />
               </div>
