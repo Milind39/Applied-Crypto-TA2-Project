@@ -13,7 +13,7 @@ export const corsMiddleware = cors({
   origin: config.corsOrigin,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-PQ-Session'],
 });
 
 // Rate limiting for auth routes (100 requests per 15 minutes)

@@ -1011,5 +1011,186 @@ describe('Post-Quantum Secure Messenger Security & Integration Suite', () => {
       }),
     });
     assert.equal(newLoginRes.status, 200);
+    aliceCreds.password = newPassword;
+  });
+
+  it('10. Application-Layer PQ Transport (ML-KEM-768 + ML-DSA-65 + AES-256-GCM) & Replay Protection', async () => {
+    // 1. Fetch challenge & verify ML-DSA-65 server signature
+    const challengeRes = await fetch(`${baseUrl}/api/transport/challenge`);
+    assert.equal(challengeRes.status, 200);
+    const challenge = (await challengeRes.json()) as {
+      handshakeId: string;
+      kemPublicKey: string;
+      signature: string;
+      serverPublicKey: string;
+    };
+
+    const ek = fromBase64(challenge.kemPublicKey);
+    const sig = fromBase64(challenge.signature);
+    const serverPk = fromBase64(challenge.serverPublicKey);
+    const prefix = new TextEncoder().encode(
+      `pq-transport:v1:${challenge.handshakeId}:`
+    );
+    const challengeMsg = new Uint8Array(prefix.length + ek.length);
+    challengeMsg.set(prefix, 0);
+    challengeMsg.set(ek, prefix.length);
+
+    const sigValid = await dsa.verify(challengeMsg, sig, serverPk);
+    assert.equal(sigValid, true, 'Server ML-DSA-65 transport signature must verify');
+
+    // 2. ML-KEM-768 encapsulate & derive directional keys
+    const { ciphertext: ct, sharedSecret } = await kem.encapsulate(ek);
+    const idBytes = new TextEncoder().encode(challenge.handshakeId);
+    const transcriptInput = new Uint8Array(ek.length + ct.length + idBytes.length);
+    transcriptInput.set(ek, 0);
+    transcriptInput.set(ct, ek.length);
+    transcriptInput.set(idBytes, ek.length + ct.length);
+    const transcript = new Uint8Array(
+      await subtle.digest('SHA-256', Buffer.from(transcriptInput))
+    );
+    const saltInput = new Uint8Array(idBytes.length + transcript.length);
+    saltInput.set(idBytes, 0);
+    saltInput.set(transcript, idBytes.length);
+    const salt = new Uint8Array(
+      await subtle.digest('SHA-256', Buffer.from(saltInput))
+    );
+
+    const keyMaterial = await subtle.importKey(
+      'raw',
+      Buffer.from(sharedSecret),
+      'HKDF',
+      false,
+      ['deriveKey']
+    );
+    const c2sKey = await subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt,
+        info: new TextEncoder().encode('pq-transport:c2s:v1'),
+      },
+      keyMaterial,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+    const s2cKey = await subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt,
+        info: new TextEncoder().encode('pq-transport:s2c:v1'),
+      },
+      keyMaterial,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+
+    // 3. Complete handshake & decrypt server confirmation
+    const hsRes = await fetch(`${baseUrl}/api/transport/handshake`, {
+      method: 'POST',
+      headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        handshakeId: challenge.handshakeId,
+        ciphertext: toBase64(ct),
+      }),
+    });
+    assert.equal(hsRes.status, 201);
+    const confirmEnv = (await hsRes.json()) as any;
+    assert.equal(confirmEnv.pqTransport, true);
+
+    const decryptEnv = async (env: any) => {
+      const iv = fromBase64(env.iv);
+      const cipher = fromBase64(env.ciphertext);
+      const tag = fromBase64(env.tag);
+      const combined = new Uint8Array(cipher.length + tag.length);
+      combined.set(cipher, 0);
+      combined.set(tag, cipher.length);
+      const aad = new TextEncoder().encode(
+        JSON.stringify({ dir: 's2c', seq: env.seq, sessionId: env.sessionId })
+      );
+      const plain = await subtle.decrypt(
+        { name: 'AES-GCM', iv: Buffer.from(iv), additionalData: aad, tagLength: 128 },
+        s2cKey,
+        combined
+      );
+      return JSON.parse(new TextDecoder().decode(plain));
+    };
+
+    const confirmData = await decryptEnv(confirmEnv);
+    assert.equal(confirmData.ok, true);
+    const sessionId = confirmData.sessionId;
+
+    // 4. Send PQ-encrypted REST login request
+    const encryptEnv = async (payload: unknown, seq: number) => {
+      const iv = crypto.randomBytes(12);
+      const aad = new TextEncoder().encode(
+        JSON.stringify({ dir: 'c2s', seq, sessionId })
+      );
+      const encrypted = new Uint8Array(
+        await subtle.encrypt(
+          { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
+          c2sKey,
+          new TextEncoder().encode(JSON.stringify(payload))
+        )
+      );
+      return {
+        pqTransport: true,
+        sessionId,
+        seq,
+        iv: toBase64(iv),
+        ciphertext: toBase64(encrypted.slice(0, encrypted.length - 16)),
+        tag: toBase64(encrypted.slice(encrypted.length - 16)),
+      };
+    };
+
+    const loginEnv = await encryptEnv(
+      { email: aliceCreds.email, password: aliceCreds.password },
+      1
+    );
+    const encLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: csrfHeaders({
+        'Content-Type': 'application/json',
+        'X-PQ-Session': sessionId,
+      }),
+      body: JSON.stringify(loginEnv),
+    });
+    assert.equal(encLoginRes.status, 200);
+    const encLoginBody = (await encLoginRes.json()) as any;
+    assert.equal(encLoginBody.pqTransport, true);
+    const decLoginBody = await decryptEnv(encLoginBody);
+    assert.equal(decLoginBody.user.email, aliceCreds.email);
+
+    // 5. Replay of seq=1 must be rejected
+    const replayRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: csrfHeaders({
+        'Content-Type': 'application/json',
+        'X-PQ-Session': sessionId,
+      }),
+      body: JSON.stringify(loginEnv),
+    });
+    assert.equal(replayRes.status, 400);
+
+    // 6. Tampered ciphertext must be rejected
+    const validEnv2 = await encryptEnv(
+      { email: aliceCreds.email, password: aliceCreds.password },
+      2
+    );
+    const tampered = {
+      ...validEnv2,
+      ciphertext: toBase64(crypto.randomBytes(24)),
+    };
+    const tamperRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: csrfHeaders({
+        'Content-Type': 'application/json',
+        'X-PQ-Session': sessionId,
+      }),
+      body: JSON.stringify(tampered),
+    });
+    assert.equal(tamperRes.status, 400);
   });
 });

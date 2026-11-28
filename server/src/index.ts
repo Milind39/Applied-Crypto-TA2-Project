@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { config } from './config';
 import { initDatabase, query } from './db';
 import { initCA, loadRevokedFingerprints } from './ca/certificate-authority';
+import { initPQTransport } from './ca/pq-transport';
 import {
   helmetMiddleware,
   corsMiddleware,
@@ -12,6 +13,7 @@ import {
   csrfProtection,
   generateCsrfToken,
 } from './middleware/security';
+import { pqTransportMiddleware } from './middleware/pqTransport';
 import { initSocketIO } from './socket';
 
 import authRoutes from './routes/auth';
@@ -20,6 +22,7 @@ import certificateRoutes, { caRouter } from './routes/certificates';
 import conversationRoutes from './routes/conversations';
 import messageRoutes from './routes/messages';
 import keyRoutes from './routes/keys';
+import transportRoutes from './routes/transport';
 
 export async function createServerApp(): Promise<{
   app: express.Express;
@@ -33,6 +36,7 @@ export async function createServerApp(): Promise<{
   app.use(generalRateLimit);
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
+  app.use(pqTransportMiddleware);
   app.use(csrfProtection);
 
   // Health & CSRF endpoints
@@ -42,6 +46,7 @@ export async function createServerApp(): Promise<{
   app.get('/api/csrf-token', generateCsrfToken);
 
   // Mount API routes
+  app.use('/api/transport', transportRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/users', userRoutes);
   app.use('/api/certificates', certificateRoutes);
@@ -60,9 +65,10 @@ export async function createServerApp(): Promise<{
   const server = http.createServer(app);
   initSocketIO(server);
 
-  // Initialize PostgreSQL schema & Post-Quantum CA
+  // Initialize PostgreSQL schema, Post-Quantum CA & PQ Transport
   await initDatabase();
   await initCA();
+  await initPQTransport();
 
   // Sync revoked certificate fingerprints from DB into CA CRL
   const revokedRows = await query<{ fingerprint: string }>(

@@ -1,4 +1,10 @@
 import { Certificate, Conversation, KeyBackupRecord, Message, User } from '../types';
+import {
+  clearTransportSession,
+  decryptFromServer,
+  encryptForServer,
+  ensureTransportSession,
+} from '../crypto/pq-transport';
 
 const BASE_URL = '';
 
@@ -7,7 +13,7 @@ function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-async function ensureCsrfToken(): Promise<string> {
+export async function ensureCsrfToken(): Promise<string> {
   let token = getCookie('csrf-token');
   if (token) return token;
 
@@ -24,11 +30,15 @@ async function ensureCsrfToken(): Promise<string> {
 
 async function request<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  retryOnTransportReset = true
 ): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
+  const session = await ensureTransportSession(ensureCsrfToken);
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-PQ-Session': session.sessionId,
     ...(options.headers as Record<string, string> | undefined),
   };
 
@@ -39,16 +49,37 @@ async function request<T>(
     }
   }
 
+  let bodyToSend = options.body;
+  if (typeof options.body === 'string' && options.body.length > 0) {
+    const parsed = JSON.parse(options.body);
+    const envelope = await encryptForServer(parsed, ensureCsrfToken);
+    bodyToSend = JSON.stringify(envelope);
+  }
+
   const res = await fetch(`${BASE_URL}${path}`, {
     ...options,
     method,
     headers,
+    body: bodyToSend,
     credentials: 'include',
   });
 
-  const data = await res.json().catch(() => ({}));
+  let data = await res.json().catch(() => ({}));
+  if (data && data.pqTransport === true) {
+    data = await decryptFromServer(data);
+  }
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      retryOnTransportReset &&
+      typeof data?.error === 'string' &&
+      data.error.includes('PQ transport session')
+    ) {
+      clearTransportSession();
+      return request<T>(path, options, false);
+    }
+
     const message =
       data.error ||
       (Array.isArray(data.errors) && data.errors[0]?.msg) ||

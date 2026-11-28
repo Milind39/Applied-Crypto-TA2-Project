@@ -9,6 +9,9 @@ export default defineConfig({
   },
   server: {
     port: 3000,
+    allowedHosts: [
+      'huge-akita-glad.ngrok-free.app'
+    ],
     proxy: {
       '/api': 'http://localhost:4000',
       '/socket.io': {
