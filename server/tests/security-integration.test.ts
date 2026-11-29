@@ -465,7 +465,7 @@ describe('Post-Quantum Secure Messenger Security & Integration Suite', () => {
   it('4. Rejects invalid, expired, and revoked certificates and invalid ML-DSA-65 signatures', async () => {
     // Tampered certificate payload
     const parsed = JSON.parse(aliceCertPayload.certificate);
-    parsed.username = 'mallory';
+    parsed.email = 'mallory@evil.com';
     const tamperedCert = JSON.stringify(parsed);
 
     const tamperedRes = await fetch(`${baseUrl}/api/certificates/verify`, {

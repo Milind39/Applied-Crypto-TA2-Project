@@ -11,7 +11,7 @@ export interface User {
 export interface Certificate {
   id: string;
   userId: string;
-  username: string;
+  email: string;
   publicSigningKey: string;
   issuedAt: string;
   expiresAt: string;

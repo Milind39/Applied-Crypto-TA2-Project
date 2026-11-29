@@ -105,7 +105,7 @@ function normalizeCertificate(row: any): Certificate {
   return {
     id: row.id || row.fingerprint || '',
     userId: row.user_id || parsed.userId || '',
-    username: parsed.username || row.username || '',
+    email: parsed.email || row.email || '',
     publicSigningKey: row.public_signing_key || parsed.publicSigningKey || '',
     issuedAt: row.issued_at || parsed.issuedAt || '',
     expiresAt: row.expires_at || parsed.expiresAt || '',

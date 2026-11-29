@@ -52,8 +52,8 @@ export const CertificateViewer: React.FC<CertificateViewerProps> = ({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
         <div className="bg-[#0a0a0f] border border-gray-800/80 rounded-lg p-3">
-          <div className="text-xs text-gray-400 mb-1">Subject Username</div>
-          <div className="font-mono text-cyan-400">{certificate.username || 'N/A'}</div>
+          <div className="text-xs text-gray-400 mb-1">Subject Email</div>
+          <div className="font-mono text-cyan-400 break-all">{certificate.email || 'N/A'}</div>
         </div>
         <div className="bg-[#0a0a0f] border border-gray-800/80 rounded-lg p-3">
           <div className="text-xs text-gray-400 mb-1">Subject User ID</div>

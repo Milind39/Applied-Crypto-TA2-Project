@@ -78,7 +78,7 @@ function computeFingerprint(publicSigningKey: string): string {
 
 export async function issueCertificate(
   userId: string,
-  username: string,
+  email: string,
   publicSigningKey: string
 ): Promise<{ certificate: string; caSignature: string; fingerprint: string }> {
   if (!sigInstance) throw new Error('CA not initialized');
@@ -91,7 +91,7 @@ export async function issueCertificate(
   const certData = {
     version: 1,
     userId,
-    username,
+    email,
     publicSigningKey,
     issuedAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),

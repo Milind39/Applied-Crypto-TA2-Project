@@ -30,7 +30,7 @@ router.post(
     try {
       const { certificate, caSignature, fingerprint } = await issueCertificate(
         user.id,
-        user.username,
+        user.email,
         publicSigningKey
       );
 
